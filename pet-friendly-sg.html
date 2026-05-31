@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🐾 Eden's Favourite Places</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root { color-scheme: light; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; overflow: hidden; }
+
+#map { position: fixed; inset: 0; z-index: 0; }
+
+#brand {
+  position: fixed; top: 16px; left: 16px; z-index: 500;
+  background: white; padding: 8px 14px; border-radius: 100px;
+  font-size: 13px; font-weight: 700; color: #1A1A1A;
+  box-shadow: 0 2px 16px rgba(0,0,0,0.13); pointer-events: none;
+}
+
+#filters {
+  position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+  z-index: 500; display: flex; gap: 5px;
+  background: white; padding: 6px 10px; border-radius: 100px;
+  box-shadow: 0 2px 14px rgba(0,0,0,0.12);
+}
+.f-btn {
+  padding: 5px 13px; border-radius: 100px; border: none;
+  background: transparent; font-size: 12px; font-weight: 600;
+  cursor: pointer; transition: all 0.2s; color: #888; font-family: inherit;
+}
+.f-btn.active { color: white; }
+.f-btn[data-cat="all"].active    { background: #1A1A1A; }
+.f-btn[data-cat="café"].active   { background: #E8956D; }
+.f-btn[data-cat="restaurant"].active { background: #5B9E6E; }
+.f-btn[data-cat="bar"].active    { background: #7B68C8; }
+
+#fab {
+  position: fixed; bottom: 32px; right: 24px; z-index: 500;
+  background: #1A1A1A; color: white; border: none; border-radius: 100px;
+  padding: 13px 22px; font-size: 14px; font-weight: 600; cursor: pointer;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.22); font-family: inherit;
+  display: flex; align-items: center; gap: 7px;
+  transition: background 0.2s, transform 0.18s, box-shadow 0.18s;
+}
+#fab:hover { background: #2A2A2A; transform: translateY(-2px); box-shadow: 0 6px 24px rgba(0,0,0,0.28); }
+
+/* Loading overlay */
+#loading {
+  position: fixed; inset: 0; z-index: 8000;
+  background: rgba(255,255,255,0.7); backdrop-filter: blur(3px);
+  display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px;
+}
+.loading-paw { font-size: 32px; animation: pulse 1s ease-in-out infinite; }
+.loading-text { font-size: 13px; color: #AAA; font-weight: 500; }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.9)} }
+
+/* Modal */
+#overlay {
+  display: none; position: fixed; inset: 0;
+  background: rgba(0,0,0,0.32); z-index: 9000;
+  align-items: center; justify-content: center;
+}
+#overlay.open { display: flex; }
+#modal {
+  background: white; border-radius: 18px; padding: 24px;
+  width: 400px; max-width: 94vw; max-height: 90vh; overflow-y: auto;
+  box-shadow: 0 28px 72px rgba(0,0,0,0.16);
+}
+.m-title { font-size: 16px; font-weight: 700; margin-bottom: 18px; color: #1A1A1A; }
+
+.fg { margin-bottom: 14px; }
+.fg label {
+  display: block; font-size: 10.5px; font-weight: 700; color: #ABABAB;
+  margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.5px;
+}
+.fg input, .fg textarea {
+  width: 100%; padding: 9px 12px;
+  border: 1.5px solid #EBEBEB; border-radius: 9px;
+  font-size: 14px; outline: none; font-family: inherit;
+  color: #1A1A1A; transition: border-color 0.2s;
+}
+.fg input:focus, .fg textarea:focus { border-color: #2D6A4F; }
+.fg textarea { resize: vertical; min-height: 70px; }
+
+.place-search-wrap { position: relative; }
+#place-search {
+  width: 100%; padding: 9px 36px 9px 12px;
+  border: 1.5px solid #EBEBEB; border-radius: 9px;
+  font-size: 14px; outline: none; font-family: inherit;
+  color: #1A1A1A; transition: border-color 0.2s;
+}
+#place-search:focus { border-color: #2D6A4F; }
+#place-search::placeholder { color: #CCC; }
+.search-spin { position: absolute; right: 11px; top: 50%; transform: translateY(-50%); font-size: 15px; color: #CCC; pointer-events: none; display: none; }
+#place-results {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+  background: white; border-radius: 11px;
+  box-shadow: 0 6px 24px rgba(0,0,0,0.12);
+  z-index: 100; max-height: 230px; overflow-y: auto; display: none;
+  border: 1px solid #F0F0F0;
+}
+.pr-item { padding: 10px 13px; cursor: pointer; border-bottom: 1px solid #F7F7F7; transition: background 0.15s; }
+.pr-item:last-child { border-bottom: none; }
+.pr-item:hover { background: #F8F8F8; }
+.pr-name { font-weight: 600; font-size: 13px; color: #1A1A1A; }
+.pr-addr { font-size: 11.5px; color: #AAA; margin-top: 2px; }
+.pr-type { font-size: 10px; color: #BBB; margin-top: 1px; }
+
+#loc-chip {
+  display: none; align-items: center; gap: 7px;
+  background: #F0FAF4; border: 1.5px solid #C8E6C9; border-radius: 8px;
+  padding: 8px 11px; margin-top: 8px;
+}
+#loc-chip .loc-pin { font-size: 15px; flex-shrink: 0; }
+#loc-chip .loc-text { font-size: 12.5px; color: #2E7D52; font-weight: 500; flex: 1; line-height: 1.4; }
+#loc-change { background: none; border: none; font-size: 12px; color: #999; cursor: pointer; font-family: inherit; padding: 0; text-decoration: underline; flex-shrink: 0; }
+#loc-change:hover { color: #555; }
+
+#maps-hint { font-size: 11.5px; color: #BBB; margin-top: 5px; display: block; }
+
+.cat-row { display: flex; gap: 8px; }
+.cat-opt {
+  flex: 1; padding: 9px 4px; border: 2px solid #EBEBEB; border-radius: 10px;
+  text-align: center; cursor: pointer; font-size: 11.5px; font-weight: 600; color: #999;
+  line-height: 1.6; font-family: inherit; background: white; transition: all 0.18s;
+}
+.cat-opt:hover { border-color: #CCC; }
+.cat-opt.on { color: white; border-color: transparent; }
+.cat-opt[data-v="café"].on       { background: #E8956D; }
+.cat-opt[data-v="restaurant"].on { background: #5B9E6E; }
+.cat-opt[data-v="bar"].on        { background: #7B68C8; }
+
+.photo-area {
+  border: 1.5px dashed #E0E0E0; border-radius: 9px;
+  padding: 13px; text-align: center; cursor: pointer;
+  transition: all 0.2s; background: #FAFAFA; position: relative;
+}
+.photo-area:hover { border-color: #BBB; background: #F5F5F5; }
+.photo-area.filled { border-style: solid; border-color: #B2DFDB; background: #E8F5E9; }
+.photo-preview { width: 100%; max-height: 130px; object-fit: cover; border-radius: 7px; display: block; margin-bottom: 6px; }
+.photo-label { font-size: 12px; color: #CCC; pointer-events: none; }
+#photo-file { display: none; }
+.url-row { display: flex; gap: 6px; margin-top: 8px; }
+.url-input { flex: 1; padding: 7px 10px; border: 1.5px solid #EBEBEB; border-radius: 7px; font-size: 12px; outline: none; font-family: inherit; color: #1A1A1A; }
+.url-input:focus { border-color: #2D6A4F; }
+.url-btn { padding: 7px 11px; border-radius: 7px; border: 1.5px solid #EBEBEB; background: white; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; color: #555; }
+.url-btn:hover { background: #F5F5F5; }
+.photo-clear { font-size: 11px; color: #D94F4F; cursor: pointer; background: none; border: none; font-family: inherit; padding: 0; margin-top: 4px; }
+
+.m-actions { display: flex; gap: 8px; margin-top: 18px; }
+.m-save { flex: 1; padding: 10px; background: #1A1A1A; color: white; border: none; border-radius: 9px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; transition: background 0.2s; }
+.m-save:hover:not(:disabled) { background: #333; }
+.m-save:disabled { opacity: 0.6; cursor: default; }
+.m-cancel { flex: 1; padding: 10px; background: white; color: #555; border: 1.5px solid #EBEBEB; border-radius: 9px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.m-cancel:hover { background: #F5F5F5; }
+.m-del { padding: 10px 14px; background: #FFF2F2; color: #D94F4F; border: 1.5px solid #FFD6D6; border-radius: 9px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.m-del:hover { background: #FFE5E5; }
+
+.leaflet-popup-content-wrapper { border-radius: 12px !important; box-shadow: 0 6px 28px rgba(0,0,0,0.14) !important; padding: 0 !important; overflow: hidden; }
+.leaflet-popup-content { margin: 0 !important; min-width: 210px; }
+.leaflet-popup-tip-container { display: none; }
+.pop-photo { width: 100%; height: 130px; object-fit: cover; display: block; }
+.pop-body { padding: 13px 15px 14px; }
+.pop-name { font-weight: 700; font-size: 14px; color: #1A1A1A; margin-bottom: 3px; }
+.pop-cat { font-size: 12px; font-weight: 500; margin-bottom: 6px; }
+.pop-notes { font-size: 12px; color: #888; margin-bottom: 10px; line-height: 1.5; }
+.pop-actions { display: flex; gap: 6px; }
+.pop-edit, .pop-del { padding: 5px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; border: none; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+.pop-edit { background: #F2F2F2; color: #444; }
+.pop-edit:hover { background: #E8E8E8; }
+.pop-del { background: #FFF2F2; color: #D94F4F; }
+.pop-del:hover { background: #FFE5E5; }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+<div id="brand">🐾 Eden's Favourite Places</div>
+
+<div id="filters">
+  <button class="f-btn active" data-cat="all">All</button>
+  <button class="f-btn" data-cat="café">☕ Café</button>
+  <button class="f-btn" data-cat="restaurant">🍽️ Meal</button>
+  <button class="f-btn" data-cat="bar">🍹 Drinks</button>
+</div>
+
+<button id="fab">🐾 Add a spot</button>
+
+<div id="loading">
+  <div class="loading-paw">🐾</div>
+  <div class="loading-text">Loading Eden's spots…</div>
+</div>
+
+<!-- Modal -->
+<div id="overlay">
+  <div id="modal">
+    <div class="m-title" id="m-title">Add to Eden's list</div>
+
+    <div class="fg" id="find-section">
+      <label>Find place</label>
+      <div class="place-search-wrap">
+        <input type="text" id="place-search" placeholder="Search restaurant name or paste a Google Maps link…" autocomplete="off" />
+        <span class="search-spin" id="search-spin">⏳</span>
+        <div id="place-results"></div>
+      </div>
+      <span id="maps-hint">Tip: paste a Google Maps link and location is set automatically</span>
+      <div id="loc-chip">
+        <span class="loc-pin">📍</span>
+        <span class="loc-text" id="loc-text"></span>
+        <button id="loc-change">change</button>
+      </div>
+    </div>
+
+    <div class="fg">
+      <label>Name</label>
+      <input type="text" id="f-name" placeholder="e.g. Sarnies" />
+    </div>
+
+    <div class="fg">
+      <label>Category</label>
+      <div class="cat-row">
+        <button class="cat-opt on" data-v="café">☕<br>Café / Bakery</button>
+        <button class="cat-opt" data-v="restaurant">🍽️<br>Lunch / Dinner</button>
+        <button class="cat-opt" data-v="bar">🍹<br>Drinks / Bar</button>
+      </div>
+    </div>
+
+    <div class="fg">
+      <label>Notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span></label>
+      <textarea id="f-notes" placeholder="e.g. Outdoor seating, water bowls, great vibes…"></textarea>
+    </div>
+
+    <div class="fg">
+      <label>Photo <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span></label>
+      <div class="photo-area" id="photo-area" onclick="document.getElementById('photo-file').click()">
+        <img class="photo-preview" id="photo-prev" style="display:none" />
+        <div class="photo-label" id="photo-lbl">📷 Upload from your device</div>
+        <input type="file" id="photo-file" accept="image/*" />
+      </div>
+      <div class="url-row">
+        <input type="text" class="url-input" id="url-in" placeholder="Or paste an image URL…" />
+        <button class="url-btn" id="url-apply">Use URL</button>
+      </div>
+      <div style="text-align:right;margin-top:4px">
+        <button class="photo-clear" id="photo-clear" style="display:none">✕ Remove photo</button>
+      </div>
+    </div>
+
+    <div class="m-actions">
+      <button class="m-cancel" id="m-cancel">Cancel</button>
+      <button class="m-del" id="m-del" style="display:none">Delete</button>
+      <button class="m-save" id="m-save">Save spot</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── SUPABASE ─────────────────────────────────────────────
+const { createClient } = window.supabase;
+const db = createClient(
+  'https://pfandkolljxeenwjhgwb.supabase.co',
+  'sb_publishable_mFGIlCNBN8ZEZtSZkw3daw_aZA6g1MN'
+);
+
+// ── CONFIG ───────────────────────────────────────────────
+const CATS = {
+  café:       { label: 'Café / Bakery',  color: '#E8956D', emoji: '☕' },
+  restaurant: { label: 'Lunch / Dinner', color: '#5B9E6E', emoji: '🍽️' },
+  bar:        { label: 'Drinks / Bar',   color: '#7B68C8', emoji: '🍹' }
+};
+
+// ── STATE ────────────────────────────────────────────────
+let places = [], markers = {}, activeFilter = 'all';
+let editId = null, selCat = 'café', curPhoto = '', pendingLoc = null, searchTimer = null;
+
+// ── MAP ──────────────────────────────────────────────────
+const map = L.map('map', { center: [1.3400, 103.8200], zoom: 12, zoomControl: false });
+L.control.zoom({ position: 'bottomleft' }).addTo(map);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com">CARTO</a>',
+  subdomains: 'abcd', maxZoom: 19
+}).addTo(map);
+
+// ── ICONS ─────────────────────────────────────────────────
+function makeIcon(cat) {
+  const { color } = CATS[cat] || { color: '#999' };
+  const paw = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="white" width="17" height="17"><ellipse cx="14" cy="11" rx="7" ry="9"/><ellipse cx="30" cy="7" rx="7" ry="9"/><ellipse cx="46" cy="11" rx="7" ry="9"/><ellipse cx="57" cy="27" rx="6" ry="8"/><path d="M32 25C19 25 11 34 11 44c0 10 9 18 21 18s21-8 21-18c0-10-8-19-21-19z"/></svg>`;
+  return L.divIcon({
+    html: `<div style="width:36px;height:36px;background:${color};border-radius:50%;border:3px solid white;box-shadow:0 3px 14px rgba(0,0,0,0.25);display:flex;align-items:center;justify-content:center">${paw}</div>`,
+    iconSize: [36,36], iconAnchor: [18,18], popupAnchor: [0,-22], className: ''
+  });
+}
+
+// ── RENDER ────────────────────────────────────────────────
+function renderAll() {
+  Object.values(markers).forEach(m => map.removeLayer(m));
+  markers = {};
+  (activeFilter === 'all' ? places : places.filter(p => p.category === activeFilter)).forEach(addMarker);
+}
+
+function popHtml(p) {
+  const { color, emoji, label } = CATS[p.category] || CATS.restaurant;
+  return `<div>
+    ${p.photo ? `<img class="pop-photo" src="${esc(p.photo)}" onerror="this.style.display='none'"/>` : ''}
+    <div class="pop-body">
+      <div class="pop-name">${esc(p.name)}</div>
+      <div class="pop-cat" style="color:${color}">${emoji} ${label}</div>
+      ${p.notes ? `<div class="pop-notes">${esc(p.notes)}</div>` : ''}
+      <div class="pop-actions">
+        <button class="pop-edit" data-id="${p.id}">Edit</button>
+        <button class="pop-del" data-id="${p.id}">Delete</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function addMarker(p) {
+  const m = L.marker([p.lat, p.lng], { icon: makeIcon(p.category) }).addTo(map);
+  m.bindPopup(popHtml(p), { maxWidth: 260 });
+  m.on('popupopen', () => setTimeout(() => {
+    const eb = document.querySelector(`.pop-edit[data-id="${p.id}"]`);
+    const db2 = document.querySelector(`.pop-del[data-id="${p.id}"]`);
+    if (eb) eb.onclick = () => { m.closePopup(); openEdit(p.id); };
+    if (db2) db2.onclick = () => deletePl(p.id);
+  }, 30));
+  markers[p.id] = m;
+}
+
+// ── SUPABASE CRUD ─────────────────────────────────────────
+async function loadSpots() {
+  document.getElementById('loading').style.display = 'flex';
+  const { data, error } = await db.from('spots').select('*').order('created_at', { ascending: false });
+  document.getElementById('loading').style.display = 'none';
+  if (error) { console.error('Load error:', error); return; }
+  places = data || [];
+  renderAll();
+}
+
+async function saveModal() {
+  const name = document.getElementById('f-name').value.trim();
+  if (!name) {
+    const i = document.getElementById('f-name'); i.style.borderColor = '#D94F4F'; i.focus();
+    setTimeout(() => i.style.borderColor = '', 1500); return;
+  }
+  if (!editId && !pendingLoc) {
+    const ps = document.getElementById('place-search'); ps.style.borderColor = '#D94F4F'; ps.focus();
+    setTimeout(() => ps.style.borderColor = '', 1500);
+    prEl.innerHTML = '<div class="pr-item"><div class="pr-name" style="color:#D94F4F;font-size:12px">Please search for and select a location first</div></div>';
+    prEl.style.display = 'block'; return;
+  }
+
+  const notes = document.getElementById('f-notes').value.trim();
+  const btn = document.getElementById('m-save');
+  btn.textContent = 'Saving…'; btn.disabled = true;
+
+  if (editId) {
+    const updates = { name, category: selCat, notes, photo: curPhoto };
+    const { error } = await db.from('spots').update(updates).eq('id', editId);
+    if (!error) {
+      const idx = places.findIndex(p => p.id === editId);
+      if (idx !== -1) Object.assign(places[idx], updates);
+    } else { console.error(error); }
+  } else {
+    const place = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      name, lat: pendingLoc.lat, lng: pendingLoc.lng,
+      category: selCat, notes, photo: curPhoto
+    };
+    const { error } = await db.from('spots').insert(place);
+    if (!error) places.unshift(place);
+    else { console.error(error); }
+  }
+
+  btn.textContent = editId ? 'Save changes' : 'Save spot';
+  btn.disabled = false;
+  closeModal();
+  renderAll();
+}
+
+async function deletePl(id) {
+  const { error } = await db.from('spots').delete().eq('id', id);
+  if (error) { console.error(error); return; }
+  if (markers[id]) map.removeLayer(markers[id]);
+  delete markers[id];
+  places = places.filter(p => p.id !== id);
+  map.closePopup(); closeModal(); renderAll();
+}
+
+// ── LOCATION SEARCH ───────────────────────────────────────
+function isGoogleUrl(s) { return /google\.com\/maps|maps\.app\.goo\.gl|maps\.google\.com/.test(s); }
+
+function parseGoogleUrl(url) {
+  const at = url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if (at) {
+    const name = (url.match(/\/place\/([^/@?]+)/) || [])[1];
+    return { lat: parseFloat(at[1]), lng: parseFloat(at[2]), name: name ? decodeURIComponent(name.replace(/\+/g,' ')) : '' };
+  }
+  const q = url.match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if (q) return { lat: parseFloat(q[1]), lng: parseFloat(q[2]), name: '' };
+  return null;
+}
+
+function setLoc(lat, lng, displayText) {
+  pendingLoc = { lat, lng };
+  document.getElementById('loc-text').textContent = displayText;
+  document.getElementById('loc-chip').style.display = 'flex';
+  document.getElementById('place-search').style.display = 'none';
+  document.getElementById('maps-hint').style.display = 'none';
+  document.getElementById('place-results').style.display = 'none';
+  map.flyTo([lat, lng], 15, { duration: 0.7 });
+}
+
+function clearLoc() {
+  pendingLoc = null;
+  document.getElementById('loc-chip').style.display = 'none';
+  document.getElementById('place-search').style.display = 'block';
+  document.getElementById('place-search').value = '';
+  document.getElementById('maps-hint').style.display = 'block';
+  document.getElementById('place-results').style.display = 'none';
+  document.getElementById('place-search').focus();
+}
+
+const psEl = document.getElementById('place-search');
+const prEl = document.getElementById('place-results');
+const spinEl = document.getElementById('search-spin');
+
+psEl.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const q = psEl.value.trim();
+  if (isGoogleUrl(q)) {
+    const parsed = parseGoogleUrl(q);
+    if (parsed) {
+      reverseGeocode(parsed.lat, parsed.lng).then(addr => {
+        setLoc(parsed.lat, parsed.lng, addr || 'Location from Google Maps');
+        if (parsed.name && !document.getElementById('f-name').value) {
+          document.getElementById('f-name').value = parsed.name.replace(/\+/g,' ');
+        }
+      });
+    } else {
+      prEl.innerHTML = '<div class="pr-item"><div class="pr-name" style="color:#BBB">Short links aren\'t supported — use the full Google Maps URL</div></div>';
+      prEl.style.display = 'block';
+    }
+    return;
+  }
+  if (q.length < 2) { prEl.style.display = 'none'; return; }
+  spinEl.style.display = 'block';
+  searchTimer = setTimeout(async () => {
+    try {
+      const r = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&countrycodes=sg&limit=7&addressdetails=1`,
+        { headers: { 'Accept-Language': 'en', 'User-Agent': 'PetFriendlySG/1.0' } }
+      );
+      const data = await r.json();
+      spinEl.style.display = 'none';
+      if (!data.length) {
+        prEl.innerHTML = '<div class="pr-item"><div class="pr-name" style="color:#BBB;font-size:12px">No results — try a different name or paste a Google Maps link</div></div>';
+      } else {
+        prEl.innerHTML = data.map(x => {
+          const parts = x.display_name.split(',');
+          const typeLabel = x.type ? x.type.replace(/_/g,' ') : '';
+          return `<div class="pr-item" data-lat="${x.lat}" data-lng="${x.lon}" data-name="${esc(parts[0])}" data-addr="${esc(parts.slice(1,4).join(', ').trim())}">
+            <div class="pr-name">${esc(parts[0])}</div>
+            <div class="pr-addr">${esc(parts.slice(1,4).join(', ').trim())}</div>
+            ${typeLabel ? `<div class="pr-type">${esc(typeLabel)}</div>` : ''}
+          </div>`;
+        }).join('');
+        prEl.querySelectorAll('.pr-item[data-lat]').forEach(item => {
+          item.addEventListener('click', () => {
+            const lat = parseFloat(item.dataset.lat), lng = parseFloat(item.dataset.lng);
+            const name = item.dataset.name, addr = item.dataset.addr;
+            setLoc(lat, lng, `${name} · ${addr}`);
+            if (!document.getElementById('f-name').value) document.getElementById('f-name').value = name;
+          });
+        });
+      }
+      prEl.style.display = 'block';
+    } catch(e) { spinEl.style.display = 'none'; console.error(e); }
+  }, 350);
+});
+
+async function reverseGeocode(lat, lng) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`, { headers: { 'Accept-Language': 'en', 'User-Agent': 'PetFriendlySG/1.0' } });
+    const d = await r.json();
+    return d.display_name.split(',').slice(0,3).join(', ').trim();
+  } catch(e) { return null; }
+}
+
+document.addEventListener('click', e => { if (!e.target.closest('.place-search-wrap')) prEl.style.display = 'none'; });
+document.getElementById('loc-change').addEventListener('click', clearLoc);
+
+// ── PHOTO ─────────────────────────────────────────────────
+function setPhoto(src) {
+  curPhoto = src;
+  const prev = document.getElementById('photo-prev'), lbl = document.getElementById('photo-lbl');
+  const clr = document.getElementById('photo-clear'), area = document.getElementById('photo-area');
+  if (src) { prev.src = src; prev.style.display = 'block'; lbl.style.display = 'none'; clr.style.display = 'inline'; area.classList.add('filled'); }
+  else { prev.src = ''; prev.style.display = 'none'; lbl.style.display = 'block'; clr.style.display = 'none'; area.classList.remove('filled'); document.getElementById('url-in').value = ''; document.getElementById('photo-file').value = ''; }
+}
+document.getElementById('photo-file').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const reader = new FileReader(); reader.onload = ev => setPhoto(ev.target.result); reader.readAsDataURL(f);
+});
+document.getElementById('url-apply').addEventListener('click', e => { e.stopPropagation(); const u = document.getElementById('url-in').value.trim(); if (u) setPhoto(u); });
+document.getElementById('photo-clear').addEventListener('click', e => { e.stopPropagation(); setPhoto(''); });
+document.getElementById('url-in').addEventListener('click', e => e.stopPropagation());
+
+// ── MODAL ─────────────────────────────────────────────────
+function openAdd() {
+  editId = null; selCat = 'café';
+  document.getElementById('m-title').textContent = "Add to Eden's list";
+  document.getElementById('f-name').value = ''; document.getElementById('f-notes').value = '';
+  document.getElementById('m-save').textContent = 'Save spot';
+  document.getElementById('m-del').style.display = 'none';
+  document.getElementById('find-section').style.display = 'block';
+  setPhoto(''); clearLoc(); syncCat();
+  document.getElementById('overlay').classList.add('open');
+  setTimeout(() => psEl.focus(), 120);
+}
+
+function openEdit(id) {
+  const p = places.find(x => x.id === id); if (!p) return;
+  editId = id; selCat = p.category; pendingLoc = { lat: p.lat, lng: p.lng };
+  document.getElementById('m-title').textContent = 'Edit spot';
+  document.getElementById('f-name').value = p.name; document.getElementById('f-notes').value = p.notes || '';
+  document.getElementById('m-save').textContent = 'Save changes';
+  document.getElementById('m-del').style.display = 'block';
+  document.getElementById('find-section').style.display = 'none';
+  setPhoto(p.photo || ''); syncCat();
+  document.getElementById('overlay').classList.add('open');
+  setTimeout(() => document.getElementById('f-name').focus(), 120);
+}
+
+function closeModal() {
+  document.getElementById('overlay').classList.remove('open');
+  editId = null; pendingLoc = null;
+}
+
+function syncCat() {
+  document.querySelectorAll('.cat-opt').forEach(o => o.classList.toggle('on', o.dataset.v === selCat));
+}
+
+// ── EVENTS ────────────────────────────────────────────────
+document.getElementById('fab').addEventListener('click', openAdd);
+document.getElementById('m-cancel').addEventListener('click', closeModal);
+document.getElementById('m-save').addEventListener('click', saveModal);
+document.getElementById('m-del').addEventListener('click', () => editId && deletePl(editId));
+document.getElementById('overlay').addEventListener('click', e => { if (e.target === document.getElementById('overlay')) closeModal(); });
+document.querySelectorAll('.cat-opt').forEach(o => o.addEventListener('click', () => { selCat = o.dataset.v; syncCat(); }));
+document.querySelectorAll('.f-btn').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.f-btn').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); activeFilter = b.dataset.cat; renderAll();
+}));
+
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ── INIT ──────────────────────────────────────────────────
+loadSpots();
+</script>
+</body>
+</html>
